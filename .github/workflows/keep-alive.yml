@@ -1,0 +1,39 @@
+# 오래 접속이 없어도 서버(Render)와 DB(Supabase)가 멈추지 않게 주기적으로 호출한다.
+# 자세한 내용: backend/README.md "서버·DB 유휴 중단 방지"
+name: Keep Alive
+
+on:
+  schedule:
+    - cron: "17,47 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: keep-alive
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Ping backend and database
+        env:
+          BACKEND_URL: ${{ vars.BACKEND_URL || 'https://yeogimalgo-backend.onrender.com' }}
+        # 잠든 서버는 켜지는 데 1분 안팎이 걸려 넉넉히 기다리고 재시도한다.
+        run: |
+          curl --fail --silent --show-error --max-time 90 \
+            --retry 4 --retry-delay 15 --retry-all-errors \
+            "${BACKEND_URL%/}/health/db"
+
+  # 공개 저장소는 60일간 활동이 없으면 스케줄이 자동으로 꺼진다. 다시 활성화해 그 기한을 미룬다.
+  renew-schedule:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Re-enable this workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${GITHUB_REPOSITORY}/actions/workflows/keep-alive.yml/enable"

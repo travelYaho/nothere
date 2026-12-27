@@ -53,11 +53,26 @@ Render 에서는 `CF-Connecting-IP` 로 실제 클라이언트를 구분한다. 
 
 서버 실행 후 다음 주소에서 상태 및 API 문서를 확인할 수 있습니다.
 
-* Health Check: `http://localhost:8000/health`
+* Health Check: `http://localhost:8000/health` (DB 포함: `/health/db`)
 * Swagger UI: `http://localhost:8000/docs`
 
 운영 환경에서는 API 문서와 사설망 CORS 허용이 꺼진다. Render 는 자동으로 운영으로 인식하고,
 다른 곳에 배포할 때는 `APP_ENV=production` 을 설정한다.
+
+## 서버·DB 유휴 중단 방지
+
+무료 플랜은 오래 접속이 없으면 Render 서버가 잠들고(15분) Supabase 프로젝트가 일시정지된다(약 7일).
+
+| 방식 | 하는 일 |
+| --- | --- |
+| `app/core/keep_alive.py` | 서버가 켜져 있는 동안 10분마다 자기 공개 주소의 `/health/db` 를 호출한다. Render 에서 자동으로 켜진다 |
+| `.github/workflows/keep-alive.yml` | 30분마다 밖에서 `/health/db` 를 호출한다. 서버가 내려갔으면 다시 깨우고, 응답이 없으면 실행이 실패로 남는다 |
+
+* 백엔드 주소가 바뀌면 GitHub 저장소 Settings > Secrets and variables > Actions > Variables 에 `BACKEND_URL` 을 설정한다.
+* 워크플로는 기본 브랜치(`develop`)에 있어야 스케줄이 돈다.
+* 끄려면 Render 환경변수에 `KEEP_ALIVE_ENABLED=false` 를 넣고 Actions 에서 워크플로를 비활성화한다.
+* Render 무료 플랜은 워크스페이스당 월 750시간이다. 서버 하나를 한 달 내내 켜면 최대 744시간이라, 같은 워크스페이스에 무료 서버를 더 두면 한도를 넘는다.
+* 이미 일시정지된 Supabase 프로젝트는 자동으로 살아나지 않는다. 대시보드에서 Restore 해야 한다.
 
 ## 인증
 
