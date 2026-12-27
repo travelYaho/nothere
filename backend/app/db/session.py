@@ -14,7 +14,8 @@ from app.db import models as _models  # noqa: F401
 
 # 기본 연결 옵션과 SQLAlchemy 엔진 옵션을 분리해 Supabase 연결 특성에 맞게 조정한다.
 connect_args: dict = {"connect_timeout": 5}
-engine_kwargs: dict = {"pool_pre_ping": True}
+# hide_parameters: DB 오류 로그에 메모·닉네임 같은 사용자 입력값이 남지 않게 한다.
+engine_kwargs: dict = {"pool_pre_ping": True, "hide_parameters": True}
 
 database_url = settings.sqlalchemy_database_url
 if "supabase.co" in database_url or "supabase.com" in database_url:

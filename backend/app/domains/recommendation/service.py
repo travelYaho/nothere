@@ -983,7 +983,8 @@ class RecommendationService:
 
     def get_guide_by_token(self, token: str) -> dict:
         link = self.repo.get_share_by_token(token)
-        if link is None:
+        # 비공개 링크는 존재 여부도 알리지 않도록 없는 링크와 똑같이 응답한다.
+        if link is None or link.visibility == ShareLinkVisibility.PRIVATE:
             raise AppError(ErrorCode.RESOURCE_NOT_FOUND, "공유 링크를 찾을 수 없습니다.", 404)
         now = datetime.now(timezone.utc)
         if link.revoked_at is not None or (

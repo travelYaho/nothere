@@ -4,7 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.orm import Session
 
-from app.core.rate_limit import SEARCH_LIMIT, limiter
+from app.core.rate_limit import EXPENSIVE_LIMIT, SEARCH_LIMIT, limiter
 from app.core.security import get_current_user
 from app.db.session import get_db
 from app.schemas.common import ApiResponse
@@ -58,7 +58,9 @@ def add_trip_place(
     response_model=ApiResponse[CustomPlaceAddResponse],
     status_code=201,
 )
+@limiter.limit(EXPENSIVE_LIMIT)
 def add_custom_trip_place(
+    request: Request,
     trip_id: UUID,
     payload: CustomPlaceAddRequest,
     current_user: CurrentUser = Depends(get_current_user),

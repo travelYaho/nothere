@@ -20,6 +20,7 @@ from app.core.exceptions import AppError, ErrorCode
 from app.core.logging_setup import suppress_third_party_request_logging
 from app.core.perf import PerfLogMiddleware, install_db_listeners
 from app.core.rate_limit import limiter
+from app.core.security_headers import SecurityHeadersMiddleware
 from app.db.session import check_db_connection
 
 logger = logging.getLogger("yeogimalgo")
@@ -44,6 +45,8 @@ app = FastAPI(
     description="여행 일정 수정 서비스 백엔드",
     version="0.1.0",
     lifespan=lifespan,
+    # 운영에서는 API 구조를 공개하지 않는다. openapi_url 이 없으면 /docs, /redoc 도 꺼진다.
+    openapi_url=None if settings.is_production else "/openapi.json",
 )
 
 app.state.limiter = limiter
@@ -58,6 +61,7 @@ app.add_middleware(
 )
 
 app.add_middleware(PerfLogMiddleware)
+app.add_middleware(SecurityHeadersMiddleware, hsts=settings.is_production)
 
 app.include_router(api_router, prefix="/api")
 

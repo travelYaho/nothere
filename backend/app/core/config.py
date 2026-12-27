@@ -72,6 +72,10 @@ class Settings(BaseSettings):
         populate_by_name=True,
     )
 
+    # 운영 환경 여부. 비워 두면 Render 가 자동으로 넣는 RENDER=true 로 판단한다.
+    APP_ENV: str = ""
+    RENDER: bool = False
+
     SUPABASE_URL: str
     SUPABASE_PUBLISHABLE_KEY: str
     SUPABASE_SECRET_KEY: str
@@ -112,13 +116,22 @@ class Settings(BaseSettings):
         return value
 
     @property
+    def is_production(self) -> bool:
+        """API 문서 노출, 사설망 CORS 허용처럼 로컬에서만 켤 기능을 가르는 기준."""
+        if self.APP_ENV:
+            return self.APP_ENV.strip().lower() == "production"
+        return self.RENDER
+
+    @property
     def cors_origin_list(self) -> list[str]:
         """콤마 구분 CORS_ORIGINS 문자열을 리스트로 변환한다."""
         return expand_cors_origins(self.CORS_ORIGINS)
 
     @property
     def cors_origin_regex(self) -> str | None:
-        """Vite --host 0.0.0.0 의 LAN Origin 을 CORS_ORIGINS 포트 기준으로 허용한다."""
+        """Vite --host 0.0.0.0 의 LAN Origin 을 CORS_ORIGINS 포트 기준으로 허용한다(로컬 전용)."""
+        if self.is_production:
+            return None
         return cors_origin_regex(self.cors_origin_list)
 
     @property

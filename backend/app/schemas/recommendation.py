@@ -1,6 +1,8 @@
 """추천·교체·공유 API Pydantic 스키마."""
 from uuid import UUID
 
+from pydantic import Field
+
 from app.schemas.common import APIModel
 
 
@@ -24,10 +26,10 @@ class ShareLinkRequest(APIModel):
 
 
 class GuideMemoRequest(APIModel):
-    content: str | None = None
+    content: str | None = Field(default=None, max_length=2000)
 
 
 class RecommendationRequestCreate(APIModel):
     """STEP5(방문 목적 선택) 결과를 담아 STEP6 후보 탐색을 요청한다."""
-    purpose_tag_ids: list[int] | None = None
+    purpose_tag_ids: list[int] | None = Field(default=None, max_length=20)
     search_mode: str | None = None
