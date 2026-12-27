@@ -93,8 +93,7 @@ def test_get_home_returns_data_envelope_with_null_draft(client):
     with patch("app.services.home_service.TripRepository") as MockRepo, patch(
         "app.services.home_service.GuideRepository"
     ) as MockGuideRepo:
-        MockRepo.return_value.get_in_progress.return_value = None
-        MockRepo.return_value.get_recent.return_value = []
+        MockRepo.return_value.home_trips.return_value = []
         MockGuideRepo.return_value.get_top_public.return_value = None
 
         res = client.get("/api/home")

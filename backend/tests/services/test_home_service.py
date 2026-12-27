@@ -31,14 +31,9 @@ def test_get_home_maps_trip_fields_into_legacy_schedule_summary_shape():
     recent = [_fake_trip(status="completed"), _fake_trip(status="completed")]
 
     service.trips = MagicMock()
-    service.trips.get_in_progress.return_value = draft
-    service.trips.get_recent.return_value = recent
-    service.trip_places = MagicMock()
+    service.trips.home_trips.return_value = [(t, 4) for t in [draft, *recent]]
     service.guides = MagicMock()
     service.guides.get_top_public.return_value = None
-    service.trip_places.count_by_trips.return_value = {
-        draft.id: 4, recent[0].id: 4, recent[1].id: 4
-    }
 
     current_user = CurrentUser(id=uuid4(), email="tester@example.com", nickname="테스터")
     response = service.get_home(current_user)
@@ -56,14 +51,13 @@ def test_get_home_maps_trip_fields_into_legacy_schedule_summary_shape():
     assert response.recent_schedules[0].schedule_id == recent[0].id
     assert response.recent_schedules[0].resume_url == f"/trips/{recent[0].id}/saved"
 
-    service.trips.get_recent.assert_called_once_with(current_user.id, exclude_id=draft.id)
+    service.trips.home_trips.assert_called_once_with(current_user.id)
 
 
 def test_get_home_without_draft_trip_returns_none_and_excludes_nothing():
     service = HomeService(db=MagicMock())
     service.trips = MagicMock()
-    service.trips.get_in_progress.return_value = None
-    service.trips.get_recent.return_value = []
+    service.trips.home_trips.return_value = []
     service.guides = MagicMock()
     service.guides.get_top_public.return_value = None
 
@@ -72,22 +66,19 @@ def test_get_home_without_draft_trip_returns_none_and_excludes_nothing():
 
     assert response.draft_schedule is None
     assert response.recent_schedules == []
-    service.trips.get_recent.assert_called_once_with(current_user.id, exclude_id=None)
+    service.trips.home_trips.assert_called_once_with(current_user.id)
 
 
 def test_get_home_includes_top_liked_public_guide_as_featured_guide():
     service = HomeService(db=MagicMock())
     service.trips = MagicMock()
-    service.trips.get_in_progress.return_value = None
-    service.trips.get_recent.return_value = []
-    service.trip_places = MagicMock()
-    service.trip_places.count_by_trips.return_value = {}
+    service.trips.home_trips.return_value = []
     link = MagicMock(token="tok123")
     trip = _fake_trip(title="대전 여행")
     region = MagicMock()
     region.name = "대전"
     service.guides = MagicMock()
-    service.guides.get_top_public.return_value = (link, trip, region, 7)
+    service.guides.get_top_public.return_value = (link, trip, region, 7, None)
 
     response = service.get_home(CurrentUser(id=uuid4(), email="t@example.com", nickname="t"))
 
@@ -102,20 +93,16 @@ def test_get_home_includes_top_liked_public_guide_as_featured_guide():
 def test_get_home_featured_guide_uses_first_place_image(monkeypatch):
     service = HomeService(db=MagicMock())
     service.trips = MagicMock()
-    service.trips.get_in_progress.return_value = None
-    service.trips.get_recent.return_value = []
-    service.trip_places = MagicMock()
-    service.trip_places.count_by_trips.return_value = {}
+    service.trips.home_trips.return_value = []
     place = MagicMock()
     place.tour_content_id = "123"
     place.name = "한옥마을"
-    service.trip_places.first_place.return_value = place
     link = MagicMock(token="tok123")
     trip = _fake_trip(title="대전 여행")
     region = MagicMock()
     region.name = "대전"
     service.guides = MagicMock()
-    service.guides.get_top_public.return_value = (link, trip, region, 7)
+    service.guides.get_top_public.return_value = (link, trip, region, 7, place)
     monkeypatch.setattr(
         "app.services.home_service.photo_gallery.image_for_place",
         lambda _place: "https://img.example/place.jpg",
@@ -126,19 +113,50 @@ def test_get_home_featured_guide_uses_first_place_image(monkeypatch):
     assert response.featured_guide is not None
     assert response.featured_guide.cover_image_url == "https://img.example/place.jpg"
     service.guides.cover_image_url.assert_not_called()
-    service.trip_places.first_place.assert_called_once_with(trip.id)
 
 
 def test_get_home_featured_guide_is_none_without_public_guides():
     service = HomeService(db=MagicMock())
     service.trips = MagicMock()
-    service.trips.get_in_progress.return_value = None
-    service.trips.get_recent.return_value = []
-    service.trip_places = MagicMock()
-    service.trip_places.count_by_trips.return_value = {}
+    service.trips.home_trips.return_value = []
     service.guides = MagicMock()
     service.guides.get_top_public.return_value = None
 
     response = service.get_home(CurrentUser(id=uuid4(), email="t@example.com", nickname="t"))
 
     assert response.featured_guide is None
+
+
+def test_slow_cover_reuses_background_result(monkeypatch):
+    from threading import Event
+    from types import SimpleNamespace
+
+    from app.services import home_service as home
+
+    release = Event()
+    lookup = MagicMock(side_effect=lambda _: release.wait(2) and "https://example.org/a.jpg")
+    monkeypatch.setattr(home.photo_gallery, "image_for_place", lookup)
+    monkeypatch.setattr(home, "_cover", None)
+    monkeypatch.setattr(home, "_COVER_WAIT", 0)
+    place = SimpleNamespace(tour_content_id="42", name="A")
+    try:
+        assert home._featured_cover_url(place) is None
+        assert home._featured_cover_url(place) is None
+    finally:
+        release.set()
+    monkeypatch.setattr(home, "_COVER_WAIT", 1)
+    assert home._featured_cover_url(place) == "https://example.org/a.jpg"
+    lookup.assert_called_once()
+
+
+def test_cover_failure_does_not_block_retry(monkeypatch):
+    from types import SimpleNamespace
+
+    from app.services import home_service as home
+
+    lookup = MagicMock(side_effect=[RuntimeError(), "https://example.org/b.jpg"])
+    monkeypatch.setattr(home.photo_gallery, "image_for_place", lookup)
+    monkeypatch.setattr(home, "_cover", None)
+    place = SimpleNamespace(tour_content_id=None, name="B")
+    assert home._featured_cover_url(place) is None
+    assert home._featured_cover_url(place) == "https://example.org/b.jpg"

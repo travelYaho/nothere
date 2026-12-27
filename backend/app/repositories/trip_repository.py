@@ -2,7 +2,7 @@
 from datetime import date
 from uuid import UUID
 
-from sqlalchemy import desc, func, nulls_last, select
+from sqlalchemy import case, desc, func, nulls_last, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.db.models.preference import TripPreferredExperience
@@ -140,38 +140,34 @@ class TripRepository:
         self.db.delete(trip)
         self.db.commit()
 
-    # 진행 중 여행 1건: DRAFT/ANALYZED/EDITING 중 최근 작업순 (홈 draftSchedule용)
-    def get_in_progress(self, user_id: UUID) -> Trip | None:
-        return (
-            self.db.query(Trip)
-            .options(joinedload(Trip.region))
-            .filter(Trip.user_id == user_id, Trip.status.in_(IN_PROGRESS_STATUSES))
-            .order_by(desc(_recency_expr()))
-            .first()
+    def home_trips(self, user_id: UUID) -> list[tuple[Trip, int]]:
+        """진행 중 최신 1건과 종료 일정 5건의 지역·장소 수를 한 번에 조회한다."""
+        active = Trip.status.in_(IN_PROGRESS_STATUSES)
+        ranking = func.row_number().over(
+            partition_by=active,
+            order_by=(
+                nulls_last(case((~active, Trip.travel_date)).desc()),
+                _recency_expr().desc(),
+                Trip.id,
+            ),
         )
-
-    # 최근 여행 목록: 진행 중 제외, travel_date 내림차순(동률이면 최근 작업순) (홈 recentSchedules용)
-    def get_recent(
-        self,
-        user_id: UUID,
-        exclude_id: UUID | None = None,
-        limit: int = 5,
-    ) -> list[Trip]:
-        query = (
-            self.db.query(Trip)
-            .options(joinedload(Trip.region))
-            .filter(
-                Trip.user_id == user_id,
-                ~Trip.status.in_(IN_PROGRESS_STATUSES),
-            )
+        ranked = select(
+            Trip.id, active.label("active"), ranking.label("pos")
+        ).where(Trip.user_id == user_id).subquery()
+        count = (
+            select(func.count(TripPlace.id))
+            .where(TripPlace.trip_id == Trip.id)
+            .correlate(Trip).scalar_subquery()
         )
-        if exclude_id is not None:
-            query = query.filter(Trip.id != exclude_id)
-        return (
-            query.order_by(nulls_last(desc(Trip.travel_date)), desc(_recency_expr()))
-            .limit(limit)
+        rows = (
+            self.db.query(Trip, count)
+            .options(joinedload(Trip.region))
+            .join(ranked, ranked.c.id == Trip.id)
+            .filter(ranked.c.pos <= case((ranked.c.active, 1), else_=5))
+            .order_by(ranked.c.active.desc(), ranked.c.pos)
             .all()
         )
+        return [(trip, n) for trip, n in rows]
 
     # 보관함 "일정" 탭용 목록 조회. status_filter 는 "draft"(작성 중, IN_PROGRESS_STATUSES)
     # 또는 "confirmed"(그 외) 중 하나이거나, None 이면 전체.
