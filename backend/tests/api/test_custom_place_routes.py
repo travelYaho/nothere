@@ -50,6 +50,7 @@ def test_add_custom_place_success_returns_201(client):
         created_place = MagicMock(id=place_id)
         created_place.name = "유성푸르지오시티"
         MockPlaceRepo.return_value.create.return_value = created_place
+        MockTripPlaceRepo.return_value.count_by_trip.return_value = 0
         MockTripPlaceRepo.return_value.next_position.return_value = 1
         MockTripPlaceRepo.return_value.add.return_value = MagicMock(
             id=uuid4(), trip_id=trip_id, position=1, is_fixed=False, visit_time=time(14, 30)
@@ -121,6 +122,7 @@ def test_add_custom_place_geocoding_outage_returns_503_before_any_db_write(clien
         side_effect=AppError(ErrorCode.EXTERNAL_API_UNAVAILABLE, "장애", status_code=503),
     ):
         MockTripRepo.return_value.get_owned_by_id.return_value = MagicMock(id=trip_id, region_id=1)
+        MockTripPlaceRepo.return_value.count_by_trip.return_value = 0
 
         res = client.post(
             f"/api/trips/{trip_id}/places/custom",

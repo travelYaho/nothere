@@ -32,6 +32,7 @@ def _service_with_mocks():
     service = PlaceService(db=MagicMock())
     service.places = MagicMock()
     service.trip_places = MagicMock()
+    service.trip_places.count_by_trip.return_value = 0
     service.trips = MagicMock()
     service.regions = MagicMock()
     return service
@@ -243,3 +244,17 @@ def test_custom_place_request_accepts_base_address_equal_to_address_or_followed_
 def test_custom_place_request_rejects_base_address_that_is_not_a_complete_address():
     with pytest.raises(ValueError):
         _payload(address="서울 종로구 사직로 161", base_address="서울")
+
+
+def test_add_custom_place_rejects_full_trip_before_geocoding():
+    service = _service_with_mocks()
+    service.trips.get_owned_by_id.return_value = MagicMock(region_id=1)
+    service.trip_places.count_by_trip.return_value = 30
+
+    with patch("app.services.place_service.geocode_address") as mock_geocode:
+        with pytest.raises(AppError) as exc_info:
+            service.add_custom_place_to_trip(_current_user(), uuid4(), _payload())
+
+    assert exc_info.value.code == ErrorCode.MAXIMUM_PLACES_EXCEEDED
+    mock_geocode.assert_not_called()
+    service.places.create.assert_not_called()

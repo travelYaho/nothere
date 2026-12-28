@@ -499,7 +499,7 @@ class RecommendationService:
         if trip is None:
             raise AppError(ErrorCode.FORBIDDEN, "접근 권한이 없습니다.", 403)
 
-        cand = self.repo.get_candidate(candidate_id)
+        cand = self.repo.get_candidate_for_trip_place(candidate_id, tp.id)
         if cand is None:
             raise AppError(ErrorCode.RESOURCE_NOT_FOUND, "후보를 찾을 수 없습니다.", 404)
         ranking = self.repo.get_ranking_by_candidate(candidate_id)

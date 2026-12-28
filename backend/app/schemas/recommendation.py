@@ -1,4 +1,5 @@
 """추천·교체·공유 API Pydantic 스키마."""
+from typing import Annotated
 from uuid import UUID
 
 from pydantic import Field
@@ -31,5 +32,7 @@ class GuideMemoRequest(APIModel):
 
 class RecommendationRequestCreate(APIModel):
     """STEP5(방문 목적 선택) 결과를 담아 STEP6 후보 탐색을 요청한다."""
-    purpose_tag_ids: list[int] | None = Field(default=None, max_length=20)
+    purpose_tag_ids: list[Annotated[int, Field(ge=1, le=9999)]] | None = Field(
+        default=None, max_length=20
+    )
     search_mode: str | None = None

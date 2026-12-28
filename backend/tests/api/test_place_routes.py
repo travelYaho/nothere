@@ -69,6 +69,7 @@ def test_add_trip_place_success_returns_201(client):
         MockTripRepo.return_value.get_owned_by_id.return_value = MagicMock(id=trip_id)
         MockPlaceRepo.return_value.get_by_id.return_value = MagicMock(id=place_id)
         MockTripPlaceRepo.return_value.exists.return_value = False
+        MockTripPlaceRepo.return_value.count_by_trip.return_value = 0
         MockTripPlaceRepo.return_value.next_position.return_value = 1
         MockTripPlaceRepo.return_value.add.return_value = MagicMock(
             id=uuid4(), trip_id=trip_id, place_id=place_id, position=1, is_fixed=False

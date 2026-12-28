@@ -46,6 +46,9 @@ _REGION_ADDRESS_PREFIXES: dict[int, tuple[str, ...]] = {
 # 잠정 구현했다 — 팀 확정 시 이 값만 바꾸면 된다.
 _MIN_TRIP_PLACES = 1
 
+# 분석·추천이 장소마다 외부 API 를 부르므로, 한 일정이 하루 호출량을 다 쓰지 못하게 막는다.
+_MAX_TRIP_PLACES = 30
+
 
 class PlaceService:
     """places 라우터가 호출하는 검색/추가 검증·조합 로직을 담당한다."""
@@ -121,6 +124,14 @@ class PlaceService:
         self.db.commit()
         return PlaceSearchResponse(places=items)
 
+    def _ensure_can_add_place(self, trip_id: UUID) -> None:
+        if self.trip_places.count_by_trip(trip_id) >= _MAX_TRIP_PLACES:
+            raise AppError(
+                ErrorCode.MAXIMUM_PLACES_EXCEEDED,
+                f"일정에는 장소를 최대 {_MAX_TRIP_PLACES}개까지 등록할 수 있어요.",
+                status_code=409,
+            )
+
     def add_place_to_trip(
         self,
         current_user: CurrentUser,
@@ -148,6 +159,8 @@ class PlaceService:
                 "이미 등록된 장소입니다.",
                 status_code=409,
             )
+
+        self._ensure_can_add_place(trip_id)
 
         position = self.trip_places.next_position(trip_id)
         trip_place = self.trip_places.add(
@@ -200,6 +213,8 @@ class PlaceService:
                 f"{trip.region.name} 지역 내 주소만 등록할 수 있어요.",
                 status_code=400,
             )
+
+        self._ensure_can_add_place(trip_id)
 
         geocoded = geocode_address(payload.base_address or payload.address.strip())
         if geocoded is None:
