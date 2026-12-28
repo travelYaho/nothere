@@ -27,7 +27,9 @@ from app.domains.analysis.service import AnalysisStatus, ConcentrationLevel, RUL
 from app.domains.recommendation import candidates as candidate_pipeline
 from app.domains.recommendation.route import RouteService
 from app.domains.recommendation.scoring import (
+    baseline_seconds_from_legs,
     build_reason_text,
+    compute_extra_minutes,
     compute_route_score,
     to_decimal,
 )
@@ -35,7 +37,7 @@ from app.repositories.analysis_repository import AnalysisRepository
 from app.repositories.place_repository import PlaceRepository
 from app.repositories.recommendation_repository import RecommendationRepository
 from app.schemas.user import CurrentUser
-from app.utils.geo import get_place_coords
+from app.utils.geo import get_place_coords, get_place_coords_map
 from app.utils.region_display import district_from_text, majority_district, short_city_name
 
 logger = logging.getLogger(__name__)
@@ -152,6 +154,14 @@ class RecommendationService:
             if len(survivors) >= candidate_pipeline.MIN_CANDIDATES or mode == modes_to_try[-1]:
                 break
 
+        # 상위 5곳을 자르기 전에, 허용시간 안에 갈 수 없는 후보를 먼저 뺀다 — 안 그러면 경험
+        # 점수만 높고 먼 후보가 5자리를 다 차지한 뒤 route-scores에서 전부 부적격이 되어,
+        # 갈 수 있는 후보가 있어도 "대안 0곳"이 된다. 반경 확대 조건(위 반복문)은 건드리지 않는다.
+        survivors, over_limit_count = self._exclude_over_limit_for_walk(
+            survivors, trip, tp, origin_coords
+        )
+        excluded_count += over_limit_count
+
         survivors = candidate_pipeline.select_top_candidates(
             survivors, candidate_pipeline.MAX_CANDIDATES
         )
@@ -176,6 +186,78 @@ class RecommendationService:
             "candidateCount": len(row_dicts),
             "excludedCount": excluded_count,
         }
+
+    def _exclude_over_limit_for_walk(
+        self,
+        survivors: list["candidate_pipeline.EnrichedCandidate"],
+        trip,
+        tp,
+        origin_coords: tuple[float, float],
+    ) -> tuple[list["candidate_pipeline.EnrichedCandidate"], int]:
+        """도보 일정에서 허용시간을 넘는 후보(extra_time_exceeded)만 뺀다. (남은 후보, 뺀 수)
+
+        - 도보가 아니거나 허용시간이 없으면("경험 우선") 아무것도 하지 않는다 — 도보가 아니면
+          구간마다 외부 길찾기 API를 불러야 해서 지금 동작(route-scores에서만 판정)을 유지한다.
+        - 추가시간·한도 판정은 score_routes와 같은 compute_extra_minutes/compute_route_score를
+          쓴다. 구간은 estimate_walk_leg(DB·경로 캐시를 쓰지 않음)로 구한다.
+        - 경로를 구할 수 없는 후보(route_unavailable)는 빼지 않는다 — 그 판정은 지금처럼
+          route-scores가 한다. 앞뒤 장소가 없으면 추가시간이 0이라 아무것도 빠지지 않는다.
+        - 기준은 "이 요청을 만든 시점의" 일정 허용시간이다. 나중에 허용시간을 늘리면 여기서
+          뺀 후보는 돌아오지 않으므로 새로 탐색해야 한다.
+        """
+        mode = getattr(trip, "transport_mode", None) or "walk"
+        limit = getattr(trip, "extra_time_limit_minutes", None)
+        if mode != "walk" or limit is None or not survivors:
+            return survivors, 0
+        prev_tp, next_tp = self.repo.neighbors(trip.id, tp.position)
+        if prev_tp is None and next_tp is None:
+            return survivors, 0
+
+        prev_coords = get_place_coords(self.db, prev_tp.place_id) if prev_tp else None
+        next_coords = get_place_coords(self.db, next_tp.place_id) if next_tp else None
+
+        def leg_seconds(origin, dest) -> int | None:
+            if origin is None or dest is None:
+                return None
+            return self.routes.estimate_walk_leg(origin, dest).duration_seconds
+
+        baseline_seconds = baseline_seconds_from_legs(
+            leg_seconds(prev_coords, origin_coords) if prev_tp else None,
+            leg_seconds(origin_coords, next_coords) if next_tp else None,
+        )
+
+        # 이미 DB에 있는 후보는 score_routes가 쓰는 저장 좌표를 쓴다(get_or_create는 기존
+        # 행의 좌표를 갱신하지 않는다). 저장 좌표가 없으면 경로 없음으로 둔다(빼지 않음).
+        existing_ids = [c.existing_place_id for c in survivors if c.existing_place_id]
+        stored_coords = get_place_coords_map(self.db, existing_ids) if existing_ids else {}
+
+        kept: list[candidate_pipeline.EnrichedCandidate] = []
+        dropped = 0
+        for cand in survivors:
+            if cand.existing_place_id is not None:
+                cand_coords = stored_coords.get(str(cand.existing_place_id))
+            elif cand.source.latitude is not None and cand.source.longitude is not None:
+                cand_coords = (cand.source.latitude, cand.source.longitude)
+            else:
+                cand_coords = None
+            extra = compute_extra_minutes(
+                has_prev=prev_tp is not None,
+                has_next=next_tp is not None,
+                prev_leg_seconds=leg_seconds(prev_coords, cand_coords) if prev_tp else None,
+                next_leg_seconds=leg_seconds(cand_coords, next_coords) if next_tp else None,
+                baseline_seconds=baseline_seconds,
+            )
+            result = compute_route_score(
+                extra_minutes=extra.extra_minutes,
+                limit_minutes=limit,
+                feasibility_status="UNKNOWN",
+                route_available=extra.route_available,
+            )
+            if result.exclusion_reason == "extra_time_exceeded":
+                dropped += 1
+                continue
+            kept.append(cand)
+        return kept, dropped
 
     def _materialize_candidate(
         self, candidate: "candidate_pipeline.EnrichedCandidate", tag_code_map: dict[str, int]
@@ -296,15 +378,16 @@ class RecommendationService:
         original_name = original_place.name if original_place else "원래 장소"
         prev_tp, next_tp = self.repo.neighbors(trip.id, tp.position)
 
-        baseline_seconds = 0
+        baseline_prev = baseline_next = None
         if prev_tp is not None:
             leg = self.routes.get_leg(prev_tp.place_id, tp.place_id, mode)
             if leg:
-                baseline_seconds += leg.duration_seconds
+                baseline_prev = leg.duration_seconds
         if next_tp is not None:
             leg = self.routes.get_leg(tp.place_id, next_tp.place_id, mode)
             if leg:
-                baseline_seconds += leg.duration_seconds
+                baseline_next = leg.duration_seconds
+        baseline_seconds = baseline_seconds_from_legs(baseline_prev, baseline_next)
 
         candidates = self.repo.list_candidates(request_id)
         scored: list[tuple] = []
@@ -314,41 +397,40 @@ class RecommendationService:
             cand_name = cand_place.name if cand_place else "후보"
 
             dist_prev = dist_next = None
-            new_seconds = 0
-            route_available = True
+            prev_seconds = next_seconds = None
+            leg_missing = False
             is_estimated = False
             route_source = None
 
             if prev_tp is not None:
                 leg = self.routes.get_leg(prev_tp.place_id, cand.candidate_place_id, mode)
                 if leg is None:
-                    route_available = False
+                    leg_missing = True
                 else:
                     dist_prev = leg.distance_m
-                    new_seconds += leg.duration_seconds
+                    prev_seconds = leg.duration_seconds
                     is_estimated = is_estimated or leg.is_estimated
                     route_source = leg.route_source
-            if next_tp is not None and route_available:
+            if next_tp is not None and not leg_missing:
                 leg = self.routes.get_leg(cand.candidate_place_id, next_tp.place_id, mode)
-                if leg is None:
-                    route_available = False
-                else:
+                if leg is not None:
                     dist_next = leg.distance_m
-                    new_seconds += leg.duration_seconds
+                    next_seconds = leg.duration_seconds
                     is_estimated = is_estimated or leg.is_estimated
                     route_source = leg.route_source or route_source
 
+            extra = compute_extra_minutes(
+                has_prev=prev_tp is not None,
+                has_next=next_tp is not None,
+                prev_leg_seconds=prev_seconds,
+                next_leg_seconds=next_seconds,
+                baseline_seconds=baseline_seconds,
+            )
+            extra_minutes = extra.extra_minutes
+            travel_minutes = extra.travel_minutes
+            route_available = extra.route_available
             if prev_tp is None and next_tp is None:
-                extra_minutes = 0
-                travel_minutes = 0
-                route_available = True
                 route_source = route_source or "api"
-            elif route_available:
-                extra_minutes = max(0, int(round((new_seconds - baseline_seconds) / 60.0)))
-                travel_minutes = int(round(new_seconds / 60.0))
-            else:
-                extra_minutes = None
-                travel_minutes = None
 
             route_result = compute_route_score(
                 extra_minutes=extra_minutes,
@@ -361,7 +443,6 @@ class RecommendationService:
                 candidate_name=cand_name,
                 extra_minutes=extra_minutes,
                 congestion_level=cand.congestion_level,
-                experience_score=float(cand.experience_score),
             )
             now = datetime.now(timezone.utc)
             ranking = RecommendationRanking(

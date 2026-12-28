@@ -101,6 +101,19 @@ class RouteService:
 
         return results
 
+    def estimate_walk_leg(
+        self,
+        origin: tuple[float, float],
+        dest: tuple[float, float],
+    ) -> RouteResult:
+        """좌표 두 개로 도보 구간을 구한다. DB·route_cache를 읽지도 쓰지도 않는다.
+
+        place 행이 아직 없는 후보(TourAPI 응답)를 create_request에서 미리 거를 때 쓴다.
+        get_leg()와 같은 _resolve_leg()를 거치므로 계산 규칙이 같고, 도보는 외부 API를
+        부르지 않는다(_resolve_leg 참고).
+        """
+        return self._resolve_leg(origin, dest, "walk")
+
     def _resolve_leg(
         self,
         origin: tuple[float, float],

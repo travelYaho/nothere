@@ -87,3 +87,34 @@ def test_get_legs_deduplicates_repeated_pairs():
 
     called_pairs = svc._get_cache_many.call_args[0][0]
     assert called_pairs == [(p1, p2)]  # 중복 제거되어 한 번만 조회
+
+
+def test_estimate_walk_leg_touches_no_db_cache_or_external_api():
+    """도보 미리 거르기용 메서드는 DB·route_cache에 아무것도 쓰거나 읽지 않고, 외부 API도 안 부른다."""
+    svc, db, client = _service()
+
+    result = svc.estimate_walk_leg((37.5, 126.999), (37.502, 127.0))
+
+    assert result.is_estimated is True
+    assert result.provider == "haversine"
+    assert db.method_calls == []
+    client.directions.assert_not_called()
+
+
+def test_estimate_walk_leg_matches_get_leg_for_same_coords():
+    """좌표가 같으면 get_leg(캐시 미스, 도보)와 같은 거리·시간을 낸다."""
+    svc, _, _ = _service()
+    origin_id, dest_id = uuid4(), uuid4()
+    coords = {origin_id: (37.5, 126.999), dest_id: (37.502, 127.0)}
+    with patch(
+        "app.domains.recommendation.route.get_place_coords",
+        side_effect=lambda db_, pid: coords[pid],
+    ), patch.object(svc, "_get_cache", return_value=None), patch.object(svc, "_put_cache"):
+        via_ids = svc.get_leg(origin_id, dest_id, "walk")
+
+    via_coords = svc.estimate_walk_leg(coords[origin_id], coords[dest_id])
+
+    assert (via_coords.distance_m, via_coords.duration_seconds) == (
+        via_ids.distance_m,
+        via_ids.duration_seconds,
+    )

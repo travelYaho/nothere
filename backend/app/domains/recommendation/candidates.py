@@ -251,6 +251,8 @@ class EnrichedCandidate:
     congestion_level: str
     experience_score: float
     category_weights: dict[str, float] = field(default_factory=dict)
+    # 이미 DB에 있는 place면 그 id — 도보 미리 거르기가 score_routes와 같은 저장 좌표를 쓰게 한다.
+    existing_place_id: UUID | None = None
 
 
 def generate_candidates(
@@ -469,6 +471,7 @@ def enrich_candidates(
                     stored_category_weights,
                 ),
                 category_weights=category_only_tag_weights(candidate.category_code),
+                existing_place_id=existing_place.id if existing_place is not None else None,
             )
         )
     return enriched
