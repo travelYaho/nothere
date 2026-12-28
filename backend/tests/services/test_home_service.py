@@ -160,3 +160,54 @@ def test_cover_failure_does_not_block_retry(monkeypatch):
     place = SimpleNamespace(tour_content_id=None, name="B")
     assert home._featured_cover_url(place) is None
     assert home._featured_cover_url(place) == "https://example.org/b.jpg"
+
+
+def test_none_cover_is_retried_and_success_is_cached(monkeypatch):
+    from types import SimpleNamespace
+    from app.services import home_service as home
+
+    lookup = MagicMock(side_effect=[None, "https://example.org/recovered.jpg"])
+    monkeypatch.setattr(home.photo_gallery, "image_for_place", lookup)
+    monkeypatch.setattr(home, "_cover", None)
+    place = SimpleNamespace(tour_content_id="1", name="A")
+    assert home._featured_cover_url(place) is None
+    assert home._cover is None
+    assert home._featured_cover_url(place) == "https://example.org/recovered.jpg"
+    assert home._featured_cover_url(place) == "https://example.org/recovered.jpg"
+    assert lookup.call_count == 2
+
+
+def test_changed_place_queues_once_and_old_failure_preserves_new_cover(monkeypatch):
+    from threading import Event
+    from types import SimpleNamespace
+    from app.services import home_service as home
+
+    started, release, next_started = Event(), Event(), Event()
+    calls = []
+
+    def lookup(place):
+        calls.append(place.name)
+        if place.name == "A":
+            started.set()
+            release.wait(3)
+            return None
+        next_started.set()
+        return "https://example.org/b.jpg"
+
+    monkeypatch.setattr(home.photo_gallery, "image_for_place", lookup)
+    monkeypatch.setattr(home, "_cover", None)
+    monkeypatch.setattr(home, "_COVER_WAIT", 0)
+    a = SimpleNamespace(tour_content_id="1", name="A")
+    b = SimpleNamespace(tour_content_id="2", name="B")
+    try:
+        assert home._featured_cover_url(a) is None
+        assert started.wait(1)
+        assert home._featured_cover_url(b) is None
+        assert home._featured_cover_url(b) is None
+        assert not next_started.is_set()
+    finally:
+        release.set()
+    assert next_started.wait(1)
+    monkeypatch.setattr(home, "_COVER_WAIT", 1)
+    assert home._featured_cover_url(b) == "https://example.org/b.jpg"
+    assert calls == ["A", "B"]

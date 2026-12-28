@@ -1,5 +1,5 @@
 """홈 화면용 요약 데이터를 조립하는 서비스이다."""
-from concurrent.futures import Future, ThreadPoolExecutor, TimeoutError
+from concurrent.futures import Future, ThreadPoolExecutor
 from threading import Lock
 from time import monotonic
 from types import SimpleNamespace
@@ -69,8 +69,21 @@ class HomeService:
 # 공개 인기 가이드는 한 건뿐이다. 동시 요청은 같은 작업을 공유하고 DB 객체는 넘기지 않는다.
 _executor = ThreadPoolExecutor(max_workers=1)
 _lock = Lock()
-_cover: tuple[tuple[str | None, str], float, Future] | None = None
+_CoverKey = tuple[str | None, str]
+_cover: tuple[_CoverKey, float, Future[str | None]] | None = None
+_inflight: dict[_CoverKey, Future[str | None]] = {}
 _COVER_WAIT = 0.25
+
+
+def _finish_cover(key: _CoverKey, future: Future[str | None]) -> None:
+    """요청이 먼저 끝나도 실패한 작업은 캐시에서 제거한다."""
+    global _cover
+    with _lock:
+        if _inflight.get(key) is future:
+            del _inflight[key]
+        if _cover and _cover[2] is future:
+            if future.cancelled() or future.exception() or future.result() is None:
+                _cover = None
 
 
 def _featured_cover_url(place) -> str | None:
@@ -78,20 +91,28 @@ def _featured_cover_url(place) -> str | None:
     if place is None:
         return None
     key = (place.tour_content_id, place.name)
+    submitted = False
     with _lock:
-        if _cover is None or _cover[0] != key or monotonic() >= _cover[1]:
-            if _cover and not _cover[2].done():
-                return None
+        if _cover and _cover[0] == key and monotonic() < _cover[1]:
+            future = _cover[2]
+        elif key in _inflight:
+            future = _inflight[key]
+            _cover = (key, monotonic() + 300, future)
+        else:
+            # 다른 장소가 실행 중이면 단일 작업자의 큐에서 순서를 기다린다.
             snapshot = SimpleNamespace(tour_content_id=key[0], name=key[1])
             future = _executor.submit(photo_gallery.image_for_place, snapshot)
+            _inflight[key] = future
             _cover = (key, monotonic() + 300, future)
-        future = _cover[2]
+            submitted = True
+    # 이미 끝난 Future는 등록 즉시 콜백을 실행하므로 잠금 밖에서 등록한다.
+    if submitted:
+        future.add_done_callback(lambda done: _finish_cover(key, done))
     try:
-        return future.result(timeout=_COVER_WAIT)
-    except TimeoutError:
-        return None
+        url = future.result(timeout=_COVER_WAIT)
     except Exception:
-        with _lock:
-            if _cover and _cover[2] is future:
-                _cover = None
-        return None
+        url = None
+    if url is None and future.done():
+        # 대기자가 완료 콜백보다 먼저 깨어나도 다음 요청은 바로 재시도할 수 있다.
+        _finish_cover(key, future)
+    return url
