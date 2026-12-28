@@ -93,6 +93,10 @@ class Settings(BaseSettings):
     ROUTE_CACHE_TTL_HOURS: int = 24
     # 요청 횟수 제한(IP 기준) 스위치. 테스트에서만 끈다.
     RATE_LIMIT_ENABLED: bool = True
+    # 서버·DB 유휴 중단 방지(app/core/keep_alive.py). 주소는 Render 가 자동으로 넣어 준다.
+    KEEP_ALIVE_ENABLED: bool = True
+    KEEP_ALIVE_INTERVAL_SECONDS: int = Field(default=600, ge=60)
+    RENDER_EXTERNAL_URL: str = ""
     FRONTEND_PUBLIC_ORIGIN: str = "https://nothere-3b9c.vercel.app"
     CONCENTRATION_API_KEY: str = ""
     # 관광사진(PhotoGalleryService1). KorService2 키와 활용신청이 다르다.

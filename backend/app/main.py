@@ -3,25 +3,29 @@
 /api 라우터, CORS, health check, 공통 예외 응답을 한곳에서 설정한다.
 서버 시작 시 Supabase Postgres 연결 가능 여부도 함께 확인한다.
 """
+import asyncio
 import logging
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
+from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
 from app.api.router import api_router
 from app.core.config import settings
 from app.core.exceptions import AppError, ErrorCode
+from app.core.keep_alive import start_keep_alive
 from app.core.logging_setup import suppress_third_party_request_logging
 from app.core.perf import PerfLogMiddleware, install_db_listeners
 from app.core.rate_limit import limiter
 from app.core.security_headers import SecurityHeadersMiddleware
-from app.db.session import check_db_connection
+from app.db.session import check_db_connection, get_db
 
 logger = logging.getLogger("yeogimalgo")
 logging.basicConfig(level=logging.INFO)
@@ -37,7 +41,12 @@ async def lifespan(_app: FastAPI):
         logger.info("Database connection OK")
     except Exception:
         logger.exception("Database connection failed. Check DATABASE_URL.")
+    keep_alive = start_keep_alive()
     yield
+    if keep_alive is not None:
+        keep_alive.cancel()
+        with suppress(asyncio.CancelledError):
+            await keep_alive
 
 
 app = FastAPI(
@@ -66,10 +75,24 @@ app.add_middleware(SecurityHeadersMiddleware, hsts=settings.is_production)
 app.include_router(api_router, prefix="/api")
 
 
+# UptimeRobot 같은 모니터링 서비스는 HEAD 로 호출하므로 GET 과 함께 받는다.
+@app.head("/health", include_in_schema=False)
 @app.get("/health")
 def health() -> dict[str, str]:
     """프로세스 생존 여부를 확인하는 최소 health check."""
     return {"status": "ok"}
+
+
+@app.head("/health/db", include_in_schema=False)
+@app.get("/health/db")
+def health_db(db: Session = Depends(get_db)) -> JSONResponse:
+    """DB 까지 응답하는지 확인한다. 유휴 중단 방지 호출이 쓰므로 실제 테이블을 읽는다."""
+    try:
+        db.execute(text("SELECT id FROM public.region LIMIT 1")).first()
+    except SQLAlchemyError:
+        logger.exception("Database health check failed")
+        return JSONResponse(status_code=503, content={"status": "error", "database": "unavailable"})
+    return JSONResponse(content={"status": "ok", "database": "ok"})
 
 
 @app.exception_handler(AppError)
