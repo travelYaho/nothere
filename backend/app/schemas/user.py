@@ -1,7 +1,7 @@
 """사용자 조회/수정 API 와 인증 의존성에서 쓰는 스키마를 정의한다."""
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from app.schemas.common import APIModel
 
@@ -17,7 +17,15 @@ class UserResponse(APIModel):
 class UserUpdateRequest(APIModel):
     """부분 수정 가능한 사용자 입력값."""
     nickname: str | None = Field(default=None, min_length=1, max_length=50)
-    profile_image_url: str | None = None
+    profile_image_url: str | None = Field(default=None, max_length=2048)
+
+    @field_validator("profile_image_url")
+    @classmethod
+    def http_url_only(cls, value: str | None) -> str | None:
+        """javascript:, data: 같은 스킴이 프로필 이미지로 저장되지 않게 막는다."""
+        if value and not value.lower().startswith(("https://", "http://")):
+            raise ValueError("http(s) URL 만 사용할 수 있습니다.")
+        return value
 
 
 class CurrentUser(APIModel):

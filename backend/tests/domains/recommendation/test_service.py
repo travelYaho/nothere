@@ -953,3 +953,35 @@ def test_lock_trip_uses_for_update():
     filtered.populate_existing.assert_called_once()
     filtered.populate_existing.return_value.with_for_update.assert_called_once()
     filtered.populate_existing.return_value.with_for_update.return_value.first.assert_called_once()
+
+
+@pytest.mark.parametrize(("visibility", "readable"), [("private", False), ("link", True), ("public", True)])
+def test_guide_by_token_respects_visibility(visibility, readable):
+    svc = RecommendationService(MagicMock())
+    link = SimpleNamespace(trip_id=uuid4(), visibility=visibility, revoked_at=None, expires_at=None)
+    svc.repo.get_share_by_token = MagicMock(return_value=link)
+    svc._build_guide_and_persist_routes = MagicMock(return_value={"title": "t"})
+
+    if readable:
+        assert svc.get_guide_by_token("tok") == {"title": "t"}
+        return
+    with pytest.raises(AppError) as exc:
+        svc.get_guide_by_token("tok")
+    assert exc.value.status_code == 404
+    svc._build_guide_and_persist_routes.assert_not_called()
+
+
+def test_replacement_preview_rejects_candidate_of_other_trip_place():
+    svc = RecommendationService(MagicMock())
+    user = _user()
+    tp = SimpleNamespace(id=uuid4(), trip_id=uuid4())
+    svc.repo.get_trip_place = MagicMock(return_value=tp)
+    svc.repo.get_trip_owned = MagicMock(return_value=SimpleNamespace(id=tp.trip_id, user_id=user.id))
+    svc.repo.get_candidate_for_trip_place = MagicMock(return_value=None)
+    candidate_id = uuid4()
+
+    with pytest.raises(AppError) as exc:
+        svc.replacement_preview(tp.id, candidate_id, user)
+
+    assert exc.value.status_code == 404
+    svc.repo.get_candidate_for_trip_place.assert_called_once_with(candidate_id, tp.id)

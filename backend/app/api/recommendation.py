@@ -1,9 +1,10 @@
 """추천 경로 점수·후보 조회 API."""
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
+from app.core.rate_limit import EXPENSIVE_LIMIT, limiter
 from app.core.security import get_current_user
 from app.db.session import get_db
 from app.domains.recommendation.service import RecommendationService
@@ -15,7 +16,9 @@ router = APIRouter(tags=["recommendation"])
 
 
 @router.post("/trip-places/{trip_place_id}/recommendation-requests")
+@limiter.limit(EXPENSIVE_LIMIT)
 def create_recommendation_request(
+    request: Request,
     trip_place_id: UUID,
     payload: RecommendationRequestCreate | None = None,
     current_user: CurrentUser = Depends(get_current_user),
@@ -33,7 +36,9 @@ def create_recommendation_request(
 
 
 @router.post("/recommendation-requests/{request_id}/route-scores")
+@limiter.limit(EXPENSIVE_LIMIT)
 def score_routes(
+    request: Request,
     request_id: UUID,
     payload: RouteScoreRequest | None = None,
     current_user: CurrentUser = Depends(get_current_user),

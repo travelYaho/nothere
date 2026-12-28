@@ -4,9 +4,10 @@
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy.orm import Session
 
+from app.core.rate_limit import EXPENSIVE_LIMIT, limiter
 from app.core.security import get_current_user
 from app.db.session import get_db
 from app.domains.analysis.service import AnalysisService
@@ -83,7 +84,9 @@ def delete_trip(
 
 
 @router.post("/{trip_id}/analysis")
+@limiter.limit(EXPENSIVE_LIMIT)
 def run_analysis(
+    request: Request,
     trip_id: UUID,
     current_user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),

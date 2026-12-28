@@ -1,9 +1,11 @@
 """가이드북 공개 갤러리 탐색/필터/좋아요 엔드포인트를 정의한다."""
+import re
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
+from app.core.exceptions import AppError, ErrorCode
 from app.core.security import get_current_user
 from app.db.session import get_db
 from app.schemas.common import ApiResponse
@@ -13,11 +15,17 @@ from app.services.guide_service import GuideService
 
 router = APIRouter(prefix="/guides", tags=["guides"])
 
+_MAX_TAG_IDS = 20
+_TAG_ID = re.compile(r"[0-9]{1,4}")
+
 
 def _parse_tag_ids(tag_ids: str | None) -> list[int]:
     if not tag_ids:
         return []
-    return [int(part) for part in tag_ids.split(",") if part.strip()]
+    parts = [part.strip() for part in tag_ids.split(",") if part.strip()]
+    if len(parts) > _MAX_TAG_IDS or not all(_TAG_ID.fullmatch(part) for part in parts):
+        raise AppError(ErrorCode.VALIDATION_ERROR, "tagIds 값이 올바르지 않습니다.", status_code=422)
+    return [int(part) for part in parts]
 
 
 @router.get("/explore", response_model=ApiResponse[ExploreDataResponse])

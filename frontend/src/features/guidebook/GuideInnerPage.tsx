@@ -97,6 +97,7 @@ export function GuideInnerPage({
               value={memo}
               onChange={(e) => onChange(e.target.value)}
               onBlur={() => persist(memo)}
+              maxLength={2000}
               placeholder="여행 메모를 입력하세요..."
               className="min-h-[100px] w-full resize-none rounded-[10px] border border-dashed border-[#c3ccd8] p-3 text-[11px] text-ink outline-none placeholder:text-[#999]"
             />

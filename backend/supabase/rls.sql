@@ -275,7 +275,8 @@ CREATE POLICY "recommendation_interaction_all_own" ON public.recommendation_inte
   );
 
 -- =============================================================================
--- share_link → trip.user_id (+ token 공개 읽기)
+-- share_link → trip.user_id
+-- 공유 링크 조회는 FastAPI(/api/guide/{token})만 담당한다. 공개 SELECT 정책을 두지 않는다.
 -- =============================================================================
 ALTER TABLE public.share_link ENABLE ROW LEVEL SECURITY;
 
@@ -289,15 +290,8 @@ CREATE POLICY "share_link_all_own" ON public.share_link
     EXISTS (SELECT 1 FROM public.trip t WHERE t.id = trip_id AND t.user_id = auth.uid())
   );
 
-CREATE POLICY "share_link_select_active_token" ON public.share_link
-  FOR SELECT USING (
-    revoked_at IS NULL
-    AND (expires_at IS NULL OR expires_at > now())
-    AND visibility = 'link'
-  );
-
 -- =============================================================================
--- guide_entry → trip.user_id (+ is_public 읽기)
+-- guide_entry → trip.user_id (공개 조회는 FastAPI 만 담당)
 -- =============================================================================
 ALTER TABLE public.guide_entry ENABLE ROW LEVEL SECURITY;
 
@@ -310,9 +304,6 @@ CREATE POLICY "guide_entry_all_own" ON public.guide_entry
   ) WITH CHECK (
     EXISTS (SELECT 1 FROM public.trip t WHERE t.id = trip_id AND t.user_id = auth.uid())
   );
-
-CREATE POLICY "guide_entry_select_public" ON public.guide_entry
-  FOR SELECT USING (is_public = TRUE);
 
 -- =============================================================================
 -- user_long_term_preference: SELECT 본인 / CUD는 service role만
@@ -336,6 +327,7 @@ ALTER TABLE public.concentration_spot ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.place_concentration_mapping ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.route_cache ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.place_experience_tag ENABLE ROW LEVEL SECURITY;
+ALTER TABLE IF EXISTS public.alembic_version ENABLE ROW LEVEL SECURITY;
 
 -- =============================================================================
 -- guide_like: 비로그인 좋아요는 지원하지 않는다(단순화) — 본인 좋아요만 보고 관리한다.

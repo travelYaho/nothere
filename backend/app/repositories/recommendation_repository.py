@@ -156,22 +156,15 @@ class RecommendationRepository:
             .all()
         )
 
-    def get_candidate(self, candidate_id: UUID) -> RecommendationCandidate | None:
-        return (
-            self.db.query(RecommendationCandidate)
-            .filter(RecommendationCandidate.id == candidate_id)
-            .first()
-        )
-
     def get_candidate_for_trip_place(
         self, candidate_id: UUID, trip_place_id: UUID
     ) -> RecommendationCandidate | None:
         """candidate가 실제로 이 trip_place의 추천 요청에서 나온 것인지까지 확인해서 조회한다.
 
-        id만으로 조회하면(get_candidate()) 다른 trip_place는 물론 다른 사용자의
+        id만으로 조회하면 다른 trip_place는 물론 다른 사용자의
         candidate_id를 넘겨도 그대로 통과한다 — candidate.request_id ->
-        recommendation_request.trip_place_id 체인까지 같이 검증한다. 교체 적용
-        (apply_replacement)은 이 메서드로만 candidate를 조회해야 한다.
+        recommendation_request.trip_place_id 체인까지 같이 검증한다. 교체 미리보기와 적용은
+        이 메서드로만 candidate를 조회해야 한다.
         """
         return (
             self.db.query(RecommendationCandidate)
