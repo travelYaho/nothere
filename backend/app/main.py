@@ -75,12 +75,15 @@ app.add_middleware(SecurityHeadersMiddleware, hsts=settings.is_production)
 app.include_router(api_router, prefix="/api")
 
 
+# UptimeRobot 같은 모니터링 서비스는 HEAD 로 호출하므로 GET 과 함께 받는다.
+@app.head("/health", include_in_schema=False)
 @app.get("/health")
 def health() -> dict[str, str]:
     """프로세스 생존 여부를 확인하는 최소 health check."""
     return {"status": "ok"}
 
 
+@app.head("/health/db", include_in_schema=False)
 @app.get("/health/db")
 def health_db(db: Session = Depends(get_db)) -> JSONResponse:
     """DB 까지 응답하는지 확인한다. 유휴 중단 방지 호출이 쓰므로 실제 테이블을 읽는다."""

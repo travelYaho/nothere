@@ -27,6 +27,14 @@ def test_health_db_ok(db):
     assert res.json() == {"status": "ok", "database": "ok"}
 
 
+def test_health_endpoints_accept_head_and_still_read_db(db):
+    client = TestClient(app)
+    assert client.head("/health").status_code == 200
+    db.execute.assert_not_called()
+    assert client.head("/health/db").status_code == 200
+    db.execute.assert_called_once()
+
+
 def test_health_db_returns_503_without_leaking_details(db):
     db.execute.side_effect = OperationalError("SELECT", {}, Exception("secret-host refused"))
     res = TestClient(app).get("/health/db")

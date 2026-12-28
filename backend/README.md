@@ -68,6 +68,7 @@ Render 에서는 `CF-Connecting-IP` 로 실제 클라이언트를 구분한다. 
 | `app/core/keep_alive.py` | 서버가 켜져 있는 동안 10분마다 자기 공개 주소의 `/health/db` 를 호출한다. Render 에서 자동으로 켜진다 |
 | `.github/workflows/keep-alive.yml` | 30분마다 밖에서 `/health/db` 를 호출한다. 서버가 내려갔으면 다시 깨우고, 응답이 없으면 실행이 실패로 남는다 |
 
+* GitHub Actions 스케줄은 밀리거나 건너뛸 수 있다. 외부 호출을 더 확실히 하려면 UptimeRobot 에 HTTP 모니터로 `https://<백엔드 주소>/health/db` 를 5분 간격으로 등록한다. 서버나 DB 가 죽으면 메일로 알려 준다.
 * 백엔드 주소가 바뀌면 GitHub 저장소 Settings > Secrets and variables > Actions > Variables 에 `BACKEND_URL` 을 설정한다.
 * 워크플로는 기본 브랜치(`develop`)에 있어야 스케줄이 돈다.
 * 끄려면 Render 환경변수에 `KEEP_ALIVE_ENABLED=false` 를 넣고 Actions 에서 워크플로를 비활성화한다.
