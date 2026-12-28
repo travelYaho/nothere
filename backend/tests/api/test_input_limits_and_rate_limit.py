@@ -134,3 +134,34 @@ def test_expensive_endpoints_are_rate_limited(client, method, path, body, target
         limiter.enabled = False
         limiter.reset()
     assert statuses == [200] * limit + [429]
+
+
+_TRIP = {"travelDate": "2099-01-01", "regionId": 1, "preferredExperienceTagIds": [1, 2]}
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "body"),
+    [
+        ("POST", "/api/trips", {**_TRIP, "regionId": 10**20}),
+        ("POST", "/api/trips", {**_TRIP, "companionType": "x" * 51}),
+        ("POST", "/api/trips", {**_TRIP, "transportMode": "x" * 51}),
+        ("POST", "/api/trips", {**_TRIP, "extraTimeLimitMinutes": 10**6}),
+        ("POST", "/api/trips", {**_TRIP, "preferredExperienceTagIds": [10**20, 1]}),
+        ("PATCH", f"/api/trips/{uuid4()}/conditions", {"extraTimeLimitMinutes": -1}),
+        ("PATCH", f"/api/trip-places/{uuid4()}", {"durationMinutes": -5}),
+        ("PATCH", f"/api/trip-places/{uuid4()}", {"durationMinutes": 1441}),
+        ("PUT", f"/api/trip-places/{uuid4()}/purpose", {"purposeTagIds": list(range(1, 22))}),
+        (
+            "PATCH",
+            f"/api/trips/{uuid4()}/places/order",
+            {"order": [{"tripPlaceId": str(uuid4()), "visitOrder": 1}] * 201},
+        ),
+        (
+            "PATCH",
+            f"/api/trips/{uuid4()}/places/order",
+            {"order": [{"tripPlaceId": str(uuid4()), "visitOrder": 10**6}]},
+        ),
+    ],
+)
+def test_out_of_range_input_returns_422(client, method, path, body):
+    assert client.request(method, path, json=body).status_code == 422

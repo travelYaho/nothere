@@ -1,5 +1,6 @@
 """방문 목적 태그 조회/저장 API 의 요청/응답 스키마를 정의한다."""
 from datetime import datetime
+from typing import Annotated
 from uuid import UUID
 
 from pydantic import Field
@@ -21,7 +22,9 @@ class PurposeGetResponse(APIModel):
 
 class PurposePutRequest(APIModel):
     """PUT /trip-places/{tripPlaceId}/purpose 요청. 0개 이상(빈 배열=전체 해제 가능)."""
-    purpose_tag_ids: list[int] = Field(default_factory=list)
+    purpose_tag_ids: list[Annotated[int, Field(ge=1, le=9999)]] = Field(
+        default_factory=list, max_length=20
+    )
 
 
 class PurposePutResponse(APIModel):

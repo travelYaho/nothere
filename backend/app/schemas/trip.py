@@ -1,5 +1,6 @@
 """STEP2 조건입력(여행 생성) 및 일정 상세조회 API 의 요청/응답 스키마를 정의한다."""
 from datetime import date, datetime, time
+from typing import Annotated
 from uuid import UUID
 
 from pydantic import Field
@@ -8,6 +9,13 @@ from app.schemas.common import APIModel
 
 # 여행 제목 최대 길이. 프론트 입력 제한과 맞춘다.
 _TITLE_MAX_LENGTH = 100
+# DB 컬럼 크기(VARCHAR(50), BIGINT)를 넘는 값이 500 으로 이어지지 않게 막는다.
+_OPTION_MAX_LENGTH = 50
+_MAX_REGION_ID = 2**31 - 1
+_MAX_EXTRA_MINUTES = 1440
+# 개수(2~3개) 검증은 서비스가 하고, 여기서는 비정상적으로 긴 목록만 막는다.
+_MAX_TAG_IDS = 20
+TagId = Annotated[int, Field(ge=1, le=9999)]
 
 
 class TripCreateRequest(APIModel):
@@ -17,11 +25,11 @@ class TripCreateRequest(APIModel):
     """
     title: str | None = Field(default=None, max_length=_TITLE_MAX_LENGTH)
     travel_date: date
-    region_id: int
-    companion_type: str | None = None
-    transport_mode: str | None = None
-    extra_time_limit_minutes: int | None = None
-    preferred_experience_tag_ids: list[int] = Field(default_factory=list)
+    region_id: int = Field(ge=1, le=_MAX_REGION_ID)
+    companion_type: str | None = Field(default=None, max_length=_OPTION_MAX_LENGTH)
+    transport_mode: str | None = Field(default=None, max_length=_OPTION_MAX_LENGTH)
+    extra_time_limit_minutes: int | None = Field(default=None, ge=0, le=_MAX_EXTRA_MINUTES)
+    preferred_experience_tag_ids: list[TagId] = Field(default_factory=list, max_length=_MAX_TAG_IDS)
 
 
 class TripCreateResponse(APIModel):
@@ -42,11 +50,11 @@ class TripConditionsUpdateRequest(APIModel):
     """
     title: str | None = Field(default=None, max_length=_TITLE_MAX_LENGTH)
     travel_date: date | None = None
-    region_id: int | None = None
-    companion_type: str | None = None
-    transport_mode: str | None = None
-    extra_time_limit_minutes: int | None = None
-    preferred_experience_tag_ids: list[int] | None = None
+    region_id: int | None = Field(default=None, ge=1, le=_MAX_REGION_ID)
+    companion_type: str | None = Field(default=None, max_length=_OPTION_MAX_LENGTH)
+    transport_mode: str | None = Field(default=None, max_length=_OPTION_MAX_LENGTH)
+    extra_time_limit_minutes: int | None = Field(default=None, ge=0, le=_MAX_EXTRA_MINUTES)
+    preferred_experience_tag_ids: list[TagId] | None = Field(default=None, max_length=_MAX_TAG_IDS)
 
 
 class TripConditionsUpdateResponse(APIModel):

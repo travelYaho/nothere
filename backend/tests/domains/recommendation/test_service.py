@@ -969,3 +969,19 @@ def test_guide_by_token_respects_visibility(visibility, readable):
         svc.get_guide_by_token("tok")
     assert exc.value.status_code == 404
     svc._build_guide_and_persist_routes.assert_not_called()
+
+
+def test_replacement_preview_rejects_candidate_of_other_trip_place():
+    svc = RecommendationService(MagicMock())
+    user = _user()
+    tp = SimpleNamespace(id=uuid4(), trip_id=uuid4())
+    svc.repo.get_trip_place = MagicMock(return_value=tp)
+    svc.repo.get_trip_owned = MagicMock(return_value=SimpleNamespace(id=tp.trip_id, user_id=user.id))
+    svc.repo.get_candidate_for_trip_place = MagicMock(return_value=None)
+    candidate_id = uuid4()
+
+    with pytest.raises(AppError) as exc:
+        svc.replacement_preview(tp.id, candidate_id, user)
+
+    assert exc.value.status_code == 404
+    svc.repo.get_candidate_for_trip_place.assert_called_once_with(candidate_id, tp.id)

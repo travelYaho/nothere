@@ -15,6 +15,7 @@ def _service_with_mocks():
     service = PlaceService(db=MagicMock())
     service.places = MagicMock()
     service.trip_places = MagicMock()
+    service.trip_places.count_by_trip.return_value = 0
     service.trips = MagicMock()
     service.regions = MagicMock()
     service.regions.get_supported_by_id.return_value = MagicMock(id=1)
@@ -187,4 +188,17 @@ def test_add_place_to_trip_duplicate_returns_409():
 
     assert exc_info.value.status_code == 409
     assert exc_info.value.code == ErrorCode.DUPLICATE_PLACE_ID
+    service.trip_places.add.assert_not_called()
+
+
+def test_add_place_to_trip_rejects_when_trip_is_full():
+    service = _service_with_mocks()
+    service.trip_places.exists.return_value = False
+    service.trip_places.count_by_trip.return_value = 30
+
+    with pytest.raises(AppError) as exc_info:
+        service.add_place_to_trip(_current_user(), uuid4(), TripPlaceAddRequest(place_id=uuid4()))
+
+    assert exc_info.value.status_code == 409
+    assert exc_info.value.code == ErrorCode.MAXIMUM_PLACES_EXCEEDED
     service.trip_places.add.assert_not_called()

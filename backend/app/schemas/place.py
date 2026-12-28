@@ -4,7 +4,7 @@ from datetime import datetime, time
 from typing import Annotated
 from uuid import UUID
 
-from pydantic import StringConstraints, field_validator, model_validator
+from pydantic import Field, StringConstraints, field_validator, model_validator
 
 from app.schemas.common import APIModel
 
@@ -114,12 +114,13 @@ class CustomPlaceAddResponse(APIModel):
 class TripPlaceOrderItem(APIModel):
     """PATCH /trips/{tripId}/places/order 요청의 개별 항목."""
     trip_place_id: UUID
-    visit_order: int
+    visit_order: int = Field(ge=0, le=1000)
 
 
 class TripPlaceOrderUpdateRequest(APIModel):
     """PATCH /trips/{tripId}/places/order 요청."""
-    order: list[TripPlaceOrderItem]
+    # 개수 제한(30개)이 생기기 전에 만든 일정도 순서를 바꿀 수 있게 넉넉히 둔다.
+    order: list[TripPlaceOrderItem] = Field(max_length=200)
 
 
 class TripPlaceOrderUpdateResponse(APIModel):
@@ -132,7 +133,7 @@ class TripPlaceOrderUpdateResponse(APIModel):
 class TripPlaceVisitUpdateRequest(APIModel):
     """PATCH /trip-places/{tripPlaceId} 부분 수정 요청."""
     visit_time: time | None = None
-    duration_minutes: int | None = None
+    duration_minutes: int | None = Field(default=None, ge=0, le=1440)
     is_fixed: bool | None = None
 
 
